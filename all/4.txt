@@ -1,0 +1,162 @@
+import numpy as np
+import pr2
+from pr2.envs import Env
+
+"""
+这个程序让机器人前进5步然后挥手
+结合了行走和挥手动作序列
+"""
+
+class MotionGenerator:
+    def __init__(self, initial_positions, motion_sequence):
+        self.initial_positions = initial_positions
+        self.motion_sequence = motion_sequence
+        self.full_trajectory = []
+
+    def interpolate_trajectory(self, start_pos, end_pos, steps):
+        """
+        在两个位置状态之间生成连续轨迹
+        """
+        return [
+            np.linspace(start, end, steps)
+            for start, end in zip(start_pos, end_pos, strict=False)
+        ]
+
+    def update_trajectory(self):
+        """
+        收集完整的轨迹
+        """
+        # 用起始位置初始化完整轨迹
+        joint_initial = np.array(self.initial_positions) * np.pi / 180
+        self.full_trajectory.append(joint_initial)
+
+        # 遍历动作序列
+        for target_pos, speed in self.motion_sequence:
+            # 从初始位置到目标位置生成连续轨迹
+            trajectory = self.interpolate_trajectory(
+                self.initial_positions, target_pos, int(speed) + 1
+            )
+
+            # 将轨迹追加到完整轨迹中
+            for positions in zip(*trajectory, strict=False):
+                # 转换为弧度
+                joint_pos = np.array(positions) * np.pi / 180
+                self.full_trajectory.append(joint_pos)
+
+            # 更新初始位置为最后的目标位置
+            self.initial_positions = target_pos
+
+    def get_full_trajectory(self):
+        """
+        返回完整轨迹作为所有中间位置的列表
+        """
+        return self.full_trajectory
+
+
+def main():
+    env = Env()
+    env.load_robot()
+    env.reset()
+
+    # 机器人初始位置
+    initial_positions = [0, 0, 0, 0, 0, -70, 0, 70, 0, -20, 0, 20, 0, 0, 0, 0, 0]
+
+    # 定义行走动作序列 - 前进5步
+    # 行走周期：准备->左脚抬起->左脚着地->右脚抬起->右脚着地
+    walk_phase1 = [0, 0, -10, 0, -6, -65, -2, 65, 0, -20, -7, 20, 1, 5, 0, -12, -11]
+    walk_phase2 = [0, -10, -14, -10, -6, -65, 32, 65, 0, -20, 40, 20, 1, -14, 0, -10, -13]
+    walk_phase3 = [0, -10, -14, -10, -6, -65, 20, 65, 0, -20, -18, 20, 1, 32, 1, -12, -11]
+    walk_phase4 = [0, -10, 7, -10, 12, -65, 7, 65, 22, -20, 1, 20, 10, 0, 17, 11, 10]
+    walk_phase5 = [0, 10, 6, 10, 14, -65, 2, 65, -32, -20, -1, 20, -40, -1, 14, 13, 10]
+    walk_phase6 = [0, 10, 6, 10, 14, -65, 0, 65, -20, -20, -1, 20, 18, -1, -32, 11, 12]
+    walk_phase7 = [0, 10, -12, 10, -7, -65, -22, 65, -7, -20, -10, 20, -1, -17, 0, -10, -11]
+    walk_phase8 = [0, -10, -14, -10, -6, -65, 17, 65, 0, -20, 40, 20, 1, -24, 1, -10, -11]
+    
+    # 定义挥手动作序列
+    wave_phase1 = [0, 0, 0, 5, 0, 75, 0, -75, 0, 25, 0, -25, 0, 0, 0, 0, 0]
+    wave_phase2 = [0, 20, 0, 35, 0, 75, 0, -75, 0, 20, 0, -25, 0, 0, 0, 0, 0]
+    wave_phase3 = [0, 0, 0, 0, 0, 75, 0, -75, 0, 20, 0, -15, 0, 0, 0, 0, 0]
+    wave_phase4 = [0, -35, 0, -20, 0, 75, 0, -75, 0, 20, 0, -15, 0, 0, 0, 0, 0]
+    wave_phase5 = [0, 0, 0, 0, 0, 75, 0, -75, 0, 20, 0, -15, 0, 0, 0, 0, 0]
+    wave_phase6 = [0, 20, 0, 35, 0, 75, 0, -75, 0, 20, 0, -25, 0, 0, 0, 0, 0]
+    wave_phase7 = [0, 0, 0, 0, 0, 75, 0, -75, 0, 20, 0, -15, 0, 0, 0, 0, 0]
+    
+    # 回到初始位置
+    return_to_initial = [0, 0, 0, 0, 0, -70, 0, 70, 0, -20, 0, 20, 0, 0, 0, 0, 0]
+
+    # 组合完整的动作序列：前进5步 + 挥手
+    motion_sequence = [
+        # 第一步
+        (walk_phase1, 20),
+        (walk_phase2, 15),
+        (walk_phase3, 15),
+        (walk_phase4, 20),
+        # 第二步
+        (walk_phase5, 15),
+        (walk_phase6, 15),
+        (walk_phase7, 20),
+        (walk_phase8, 15),
+        # 第三步
+        (walk_phase1, 20),
+        (walk_phase2, 15),
+        (walk_phase3, 15),
+        (walk_phase4, 20),
+        # 第四步
+        (walk_phase5, 15),
+        (walk_phase6, 15),
+        (walk_phase7, 20),
+        (walk_phase8, 15),
+        # 第五步
+        (walk_phase1, 20),
+        (walk_phase2, 15),
+        (walk_phase3, 15),
+        (walk_phase4, 20),
+        # 停止行走，准备挥手
+        (walk_phase1, 30),
+        (return_to_initial, 30),
+        # 开始挥手动作
+        (wave_phase1, 80),
+        (wave_phase2, 40),
+        (wave_phase3, 40),
+        (wave_phase4, 40),
+        (wave_phase5, 40),
+        (wave_phase6, 40),
+        (wave_phase7, 40),
+        (wave_phase2, 40),
+        (wave_phase3, 40),
+        (wave_phase4, 40),
+        (wave_phase5, 40),
+        # 回到初始位置
+        (return_to_initial, 80),
+    ]
+
+    # 创建动作生成器并生成轨迹
+    robot_motion = MotionGenerator(initial_positions, motion_sequence)
+    robot_motion.update_trajectory()
+    action_lst = robot_motion.get_full_trajectory()
+
+    print("机器人开始前进5步并挥手...")
+    print(f"总共生成了 {len(action_lst)} 个动作帧")
+
+    action = None
+    while pr2.app.is_running:
+        # 如果仿真停止，则退出
+        # 重要：请不要删除这一行
+        if env.is_stopped:
+            break
+        
+        # 从完整轨迹中弹出最左边的关节位置
+        if action_lst:
+            action = action_lst.pop(0)
+            if len(action_lst) % 100 == 0:  # 每100帧打印一次进度
+                print(f"剩余动作帧: {len(action_lst)}")
+        
+        env.step(action)
+
+    print("机器人动作执行完成！")
+
+
+if __name__ == "__main__":
+    main()
+    # 关闭pr2
+    pr2.app.close()

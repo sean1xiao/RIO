@@ -1,0 +1,125 @@
+import numpy as np
+import pr2
+from pr2.envs import Env
+from tutorials.motion.appendix_class import MotionGenerator
+import re
+from pr2.object import UsdObjectConfig
+
+motor_offset = np.array(
+    [100, 100, 100, 100, 100, 100, 93, 100, 107, 100, 55, 100, 145, 124, 76, 100, 100]
+)
+
+def add_objects_to_env(env):
+    apple = UsdObjectConfig(
+        object_id="apple_01",
+        file_path="fruit/apple.usd",
+        semantic_label="apple",
+        position=(0.34, 0.56, 0.22),
+        orient=(0.70241, 0.71177, 0, 0),
+        mass=0.01,
+    )
+
+    plate = UsdObjectConfig(
+        object_id="plate_01",
+        file_path="dinner_ware/plate.usd",
+        semantic_label="plate",
+        position=(0.34, 0.55, 0.2),
+        mass=0.01,
+    )
+    
+    table = UsdObjectConfig(
+        object_id="dining_table_01",
+        file_path="dining_table/dining_table.usd",
+        semantic_label="table",
+        position=(0.34, 0.6, 0),
+        mass=0.01,
+    )
+    bed = UsdObjectConfig(
+        object_id="bed_01",
+        file_path="bed/bed.usd",
+        semantic_label="bed",
+        position=(0.62, -1, 0),
+        orient=(1, 0, 0, 50),
+        mass=0.01,
+    )
+    objects = [apple, plate, table, bed]
+    for item in objects:
+        env.add_obj_from_usd(item)
+
+def load_motion_from_file(filename):
+    """
+    Load a motion sequence from a file, reverse the conversion, and populate
+    the motion_sequence attribute.
+    """
+    with open(filename, "r", encoding="utf-8") as file:
+        content = file.read()
+
+    motion_sequence = []
+    initial_positions = []
+    # Regular expression pattern to match SPEED and MOTOR commands
+    pattern = r"SPEED (\d+)((?:\nMOTOR[A-E],[^\n]+)+)"
+
+    conversion_ids = [4, 2, 1, 15, 14, 13, 8, 5]
+    joint_reorder_idx = [16, 10, 4, 13, 9, 11, 3, 14, 8, 12, 2, 15, 7, 1, 6, 0, 5]
+
+    matches = re.findall(pattern, content)
+
+    for i, match in enumerate(matches):
+        speed = int(match[0])
+        motor_block = match[1]
+
+        motors = re.findall(r"MOTOR[A-E],([\d,]+)", motor_block)
+
+        motor_values = np.array(
+            [int(value) for motor in motors for value in motor.split(",")]
+        )
+
+        motor_values[conversion_ids] = 200 - motor_values[conversion_ids]
+        joint_values = motor_values[joint_reorder_idx] - motor_offset
+
+        if i == 0:
+            initial_positions = joint_values.tolist()
+        else:
+            num_pts = int(400 / speed) + 1
+            motion_sequence.append((joint_values.tolist(), num_pts))
+
+    return initial_positions, motion_sequence
+
+def main():
+    # Load the default environment configuration from the YAML file
+    default_env_cfg = load_config(f"{DataPath.cfg}/default_env_cfg.yaml")
+
+    # Set up the environment to use the "kitchen" scene
+    default_env_cfg["scene"]["folder_name"] = "challenge"
+    default_env_cfg["scene"]["file_name"] = "challenge_scene.usd"
+
+    env = Env(default_env_cfg)
+    # Add objects to the environment
+    add_objects_to_env(env)
+    
+    env.load_robot()
+    env.reset()
+
+    # Load the walking motion file (adjust path to where the motion file is located)
+    initial_positions, motion_sequence = load_motion_from_file(
+        "tutorials/motion/appendix_walking_motion.src"  # Update with the correct file path
+    )
+
+    # Initialize the walking motion generator
+    walking_motion = MotionGenerator(initial_positions, motion_sequence)
+    walking_motion.update_trajectory()
+    action_lst = walking_motion.get_full_trajectory()
+
+    # Loop to make robot walk forward 5 steps
+    for _ in range(5):
+        action = action_lst.pop(0)
+        while pr2.app.is_running:
+            if env.is_stopped:
+                break
+            if action_lst:
+                action = action_lst.pop(0)
+            env.step(action)
+
+if __name__ == "__main__":
+    main()
+    pr2.app.close()

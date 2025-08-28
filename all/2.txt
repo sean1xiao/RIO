@@ -1,0 +1,139 @@
+import pr2
+import numpy as np
+import torch  # 添加torch导入用于立方体颜色
+from pr2.pathcfg import DataPath, load_config
+from pr2.envs import Env
+from pr2.object import UsdObjectConfig, CubeConfig  # 添加CubeConfig导入
+import math
+
+class MotionGenerator:
+    def __init__(self, initial_pos, motion_sequence):
+        self.initial_pos = initial_pos
+        self.motion_sequence = motion_sequence
+        self.trajectory = []
+    
+    def update_trajectory(self):
+        """Generate full motion trajectory"""
+        self.trajectory = [np.deg2rad(self.initial_pos)]
+        
+        for phase, duration in self.motion_sequence:
+            rad_phase = np.deg2rad(phase)
+            self.trajectory.extend([rad_phase] * duration)
+    
+    def get_full_trajectory(self):
+        return self.trajectory
+
+def add_objects_to_env(env):
+    # 添加原始物体
+    bed_angle = math.radians(50)
+    bed_quat = (
+        math.cos(bed_angle/2),
+        math.sin(bed_angle/2),
+        0,
+        0
+    )
+    
+    objects = [
+        UsdObjectConfig(
+            object_id="apple_01",
+            file_path="fruit/apple.usd",
+            semantic_label="apple",
+            position=(0.34, 0.56, 0.22),
+            orient=(0.70241, 0.71177, 0, 0),
+            mass=0.01,
+        ),
+        UsdObjectConfig(
+            object_id="plate_01",
+            file_path="dinner_ware/plate.usd",
+            semantic_label="plate",
+            position=(0.34, 0.55, 0.2),
+            mass=0.01,
+        ),
+        UsdObjectConfig(
+            object_id="dining_table_01",
+            file_path="dining_table/dining_table.usd",
+            semantic_label="table",
+            position=(0.34, 0.6, 0),
+            mass=0.01,
+        ),
+        UsdObjectConfig(
+            object_id="bed_01",
+            file_path="bed/bed.usd",
+            semantic_label="bed",
+            position=(0.62, -1, 0),
+            orient=bed_quat,
+            mass=0.01,
+        )
+    ]
+    
+    for item in objects:
+        env.add_obj_from_usd(item)
+    
+    # 从07_manual_cube_sorting.py添加立方体
+    red_cube = CubeConfig(
+        object_id="red_cube",
+        semantic_label="red_cube",
+        position=(0.0, -1.167, 0.0),  # 调整位置避免冲突
+        scale=(0.1, 0.1, 0.1),
+        color=torch.tensor([1.0, 0.0, 0.0]),  # 红色
+    )
+    green_cube = CubeConfig(
+        object_id="green_cube",
+        semantic_label="green_cube",
+        position=(0.33, 1.167, 0.0),  # 调整位置避免冲突
+        scale=(0.1, 0.1, 0.1),
+        color=torch.tensor([0, 0.18, 0.26]),  # 修正绿色立方体颜色值
+    )
+    
+    # 添加立方体到环境
+    env.add_cube(red_cube)
+    env.add_cube(green_cube)
+
+def main():
+    # 加载环境配置
+    default_env_cfg = load_config(f"{DataPath.cfg}/default_env_cfg.yaml")
+    default_env_cfg["scene"]["folder_name"] = "challenge"
+    default_env_cfg["scene"]["file_name"] = "challenge_scene.usd"
+
+    # 初始化环境
+    env = Env(default_env_cfg)
+    add_objects_to_env(env)
+    env.load_robot()
+    env.reset()
+
+    # 定义行走运动序列（前5步）
+    initial_positions = [0, 0, 0, 0, 0, -70, 0, 70, 0, -20, 0, 20, 0, 0, 0, 0, 0]
+    motion_sequence = [
+        ([0, 0, -10, 0, -6, -65, -2, 65, 0, -20, -7, 20, 1, 5, 0, -12, -11], 30),  # 第1步
+        ([0, -10, -14, -10, -6, -65, 32, 65, 0, -20, 40, 20, 1, -14, 0, -10, -13], 15),  # 第2步
+        ([0, -10, -14, -10, -6, -65, 20, 65, 0, -20, -18, 20, 1, 32, 1, -12, -11], 15),  # 第3步
+        ([0, -10, 7, -10, 12, -65, 7, 65, 22, -20, 1, 20, 10, 0, 17, 11, 10], 20),  # 第4步
+        ([0, 10, 6, 10, 14, -65, 2, 65, -32, -20, -1, 20, -40, -1, 14, 13, 10], 15)   # 第5步
+    ]
+    
+    # 生成行走轨迹
+    walking_motion = MotionGenerator(initial_positions, motion_sequence)
+    walking_motion.update_trajectory()
+    action_list = walking_motion.get_full_trajectory()
+    
+    # 执行行走运动
+    step_count = 0
+    max_steps = len(action_list)  # 5步序列中的总步数
+    
+    while pr2.app.is_running:
+        if env.is_stopped:
+            break
+        
+        # 执行序列中的下一个动作
+        if step_count < max_steps:
+            action = np.array(action_list[step_count])
+            step_count += 1
+        else:
+            # 5步后保持最终位置
+            action = np.array(action_list[-1])
+        
+        env.step(action)
+
+if __name__ == "__main__":
+    main()
+    pr2.app.close()
